@@ -8,7 +8,7 @@ EspUsbHost usb;
 volatile uint8_t deviceAddress = ESP_USB_HOST_ANY_ADDRESS;
 uint8_t ifc = 0;
 
-enum { DFU_DNLOAD = 1, DFU_UPLOAD = 2, DFU_GETSTATUS = 3, DFU_CLEARSTATUS = 4, DFU_ABORT = 6};
+enum DfuCommand { DFU_DNLOAD = 1, DFU_UPLOAD = 2, DFU_GETSTATUS = 3, DFU_CLEARSTATUS = 4, DFU_ABORT = 6};
 enum DfuState { DFUSTATE_IDLE = 2, DFUSTATE_DNLOAD_IDLE = 5, DFUSTATE_ERROR = 10};
 const size_t DFU_BLOCK_SIZE = 240;
 struct DfuStatus {uint8_t status; DfuState state; uint32_t pollMs;};
@@ -35,35 +35,40 @@ bool dfuWaitState(DfuState waitFor) {
   return false;
 }
 
-bool dfuSetAddress(uint32_t addr) {
-  uint8_t payload[5] = {
-    0x21, (uint8_t) addr, (uint8_t)(addr >> 8), (uint8_t)(addr >> 16), (uint8_t)(addr >> 24)
-  };
-
-  if (!usb.vendorControlTransfer(DFU_SEND, DFU_DNLOAD, 0, ifc, payload, 5, nullptr, deviceAddress)) return false;
-  delay(100);
-
-  return usb.vendorControlTransfer(DFU_SEND, DFU_ABORT, 0, ifc, nullptr, 0, nullptr, deviceAddress);
+bool dfuSendCommand(DfuCommand cmd) {
+  return usb.vendorControlTransfer(DFU_SEND, cmd, 0, ifc, nullptr, 0, nullptr, deviceAddress);
 }
 
-size_t dfuSingleRead(uint8_t *out, size_t len, uint16_t offset) {
-  size_t got = 0;
-  if (!usb.vendorControlTransfer(DFU_RECEIVE, DFU_UPLOAD, 2+offset, ifc, out, len, &got, deviceAddress));
-  return got;
+bool dfuSetAddress(uint32_t addr) {
+  uint8_t payload[5] = {
+    DFU_SEND, (uint8_t) addr, (uint8_t)(addr >> 8), (uint8_t)(addr >> 16), (uint8_t)(addr >> 24)
+  };
+
+  if (!usb.vendorControlTransfer(DFU_SEND, DFU_DNLOAD, 0, ifc, payload, sizeof(payload), nullptr, deviceAddress)) return false;
+  if (!dfuWaitState(DFUSTATE_DNLOAD_IDLE)) return false;
+
+  return true; // usb.vendorControlTransfer(DFU_SEND, DFU_ABORT, 0, ifc, nullptr, 0, nullptr, deviceAddress);
 }
 
 bool dfuRead(size_t addr, uint8_t *out, size_t len) {
   DfuStatus s;
   if (!dfuGetStatus(s)) return false;
-  if (s.state == DFUSTATE_ERROR) usb.vendorControlTransfer(DFU_SEND, DFU_CLEARSTATUS, 0, ifc, nullptr, 0, nullptr, deviceAddress);
-  else if (s.state != DFUSTATE_IDLE) usb.vendorControlTransfer(DFU_SEND, DFU_ABORT, 0, ifc, nullptr, 0, nullptr, deviceAddress);
-
-  dfuSetAddress(addr);
-
+  Serial.println("1");
+  if (s.state == DFUSTATE_ERROR) dfuSendCommand(DFU_CLEARSTATUS);
+  else if (s.state != DFUSTATE_IDLE) dfuSendCommand(DFU_ABORT);
+  if (!dfuWaitState(DFUSTATE_IDLE)) Serial.println("no idle");
+  Serial.println("2");
+  if (!dfuSetAddress(addr)) {
+    Serial.println("set address cooked");
+    return false;
+  }
+  Serial.println("3");
   size_t total = 0;
+  size_t block = 2;
   while (total < len) {
-    size_t want = min(len - total, DFU_BLOCK_SIZE);
-    int got = dfuSingleRead(out + total, want, total / 8);
+    size_t got = 0;
+    //if (!usb.vendorControlTransfer(DFU_RECEIVE, DFU_UPLOAD, block))
+    Serial.printf("got %d", got);
     total += got;
   }
 
@@ -101,10 +106,13 @@ void loop() {
   }
   if (connected) {
     delay(1000);
-    uint8_t res[16];
-    if (!dfuRead(0x24000000, res, 16)) Serial.println("cooked");
-    Serial.println("success");
-    Serial.println(res[8] << 24 + res[9] << 16 + res[10] << 8 + res[11]);
-    delay(1000000);
+    uint32_t start = millis();
+    Serial.println("start seq");
+    DfuStatus s;
+    for (int i = 0; i < 100; i++) {
+      dfuSetAddress(0x24000000+i);
+    }
+    Serial.println("end seq");
+    Serial.println(millis()-start);
   }
 }
