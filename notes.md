@@ -6,10 +6,12 @@ All for numoworks N0120 & ESP32-S3-devKitC
 |-|-|
 |Get Status|200us|
 |Set Address|1ms|
-|My read func|2ms / block|
+|My read func|4ms / 2048byte block|
 
 ### ESP32 S3
 EspUsbHost receiving transfer limit non existant or high
+
+Arduino limits loop() stack to 8KB by default
 
 ### Numworks storage
 

@@ -143,6 +143,7 @@ void loop() {
       if (DFU_DEVICE_BLOCK_SIZE == 0) {
         DFU_DEVICE_BLOCK_SIZE = 240;
       }
+      Serial.printf("device block size: %d\n", DFU_DEVICE_BLOCK_SIZE);
       ready = true;
     }
   }
@@ -155,12 +156,13 @@ void loop() {
   }
   if (ready) {
     Serial.println("start seq");
-    uint8_t res[2048] = {0};
-    if (!dfuRead(0x2400657c, res, 2048)) {
+    uint8_t *res = (uint8_t *)calloc(43008, 1);
+    if (!dfuRead(0x2400657c, res, 43008)) {
       Serial.println("read didn't work");
     } else {
-      Serial.printf("byte in int: %d\n", res[2001]);
+      Serial.printf("byte in int: %d\n", res[40000]);
     }
+    free(res);
     delay(100000);
   }
 }
