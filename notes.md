@@ -20,3 +20,7 @@ Block size - 2048 bytes
 Reading memory actually only from 2nd block, 0 & 1 are reserved
 
 Alt 0 - flash. Alt 1 - main memory
+
+SRAM starts at `0x24000000` and it's 220KiB long
+
+Scripts storage starts at some random point that you need TO FIND BY USING A MAGIC BYTE ON IT'S START AND END (0xEE0BDDBA) this is insane. And it's 42KiB long

@@ -14,6 +14,11 @@ static size_t DFU_DEVICE_BLOCK_SIZE = 2048;
 struct DfuStatus {uint8_t status; DfuState state; uint32_t pollMs;};
 
 const uint32_t NW_SRAM_ADDR = 0x24000000;
+const size_t NW_SRAM_SIZE = 220 * 1024;
+
+const uint8_t NW_STORAGE_MAGIC[4] = {0xBA, 0xDD, 0x0B, 0xEE};
+const size_t NW_STORAGE_SIZE = 42 * 1024;
+static size_t NW_STORAGE_ADDR;
 
 volatile bool connected = false;
 volatile bool ready = false;
@@ -66,39 +71,68 @@ bool dfuSetAddress(uint32_t addr) {
   return dfuWaitState(DFUSTATE_IDLE);
 }
 
-bool dfuRead(size_t addr, uint8_t *out, size_t len) {
-  DfuStatus s;
-  if (!dfuGetStatus(s)) return false;
-  if (s.state == DFUSTATE_ERROR) dfuSendCommand(DFU_CLEARSTATUS);
-  else if (s.state != DFUSTATE_IDLE) dfuSendCommand(DFU_ABORT);
-  if (!dfuWaitState(DFUSTATE_IDLE)) Serial.println("no idle");
-
-  uint8_t buf[DFU_DEVICE_BLOCK_SIZE];
-
-  uint32_t start = millis();
-
-  size_t total = 0;
-
-  while (total < len) {
-    size_t want = min(len - total, DFU_DEVICE_BLOCK_SIZE);
-    size_t got = 0;
-    if (!dfuSetAddress(addr + total)) {Serial.println("set address didn't work during read"); return false;}
-    if (!usb.vendorControlTransfer(DFU_RECEIVE, DFU_UPLOAD, 2, ifc, buf, want, &got, deviceAddress) || got < want) {
-      Serial.printf("reading didn't work: asked %d, got %d\n", want, got);
+bool dfuSingleRead(size_t addr, uint8_t *data, size_t length, size_t *got) {
+  if (!dfuSetAddress(addr)) {Serial.println("set address didn't work during reading"); return false;}
+    if (!usb.vendorControlTransfer(DFU_RECEIVE, DFU_UPLOAD, 2, ifc, data, length, got, deviceAddress) || *got < length) {
+      Serial.printf("reading didn't work: asked %d, got %d\n", length, got);
       dfuSendCommand(DFU_ABORT);
       dfuSendCommand(DFU_CLEARSTATUS);
       return false;
     }
     dfuSendCommand(DFU_ABORT);
+
+  return true;
+}
+
+bool dfuRead(size_t addr, uint8_t *out, size_t len) {
+  DfuStatus s;
+  if (!dfuGetStatus(s)) return false;
+  if (s.state == DFUSTATE_ERROR) dfuSendCommand(DFU_CLEARSTATUS);
+  else if (s.state != DFUSTATE_IDLE) dfuSendCommand(DFU_ABORT);
+  if (!dfuWaitState(DFUSTATE_IDLE)) return false;
+
+  uint8_t buf[DFU_DEVICE_BLOCK_SIZE];
+  
+  size_t total = 0;
+  size_t got;
+
+  while (total < len) {
+    size_t want = min(len - total, DFU_DEVICE_BLOCK_SIZE);
+    if (!dfuSingleRead(addr + total, buf, want, &got)) return false;
     memcpy(out + total, buf, want);
     total += want;
   }
 
-  Serial.printf("Read %d bytes in %dms\n", total, millis()-start);
-
-  usb.vendorControlTransfer(DFU_SEND, DFU_ABORT, 0, ifc, nullptr, 0, nullptr, deviceAddress);
-
   return true;
+}
+
+bool nwLocateStorage() {
+  const size_t size = NW_STORAGE_SIZE + 8 + DFU_DEVICE_BLOCK_SIZE;
+  uint8_t *data = (uint8_t *)calloc(size, 1);
+  dfuRead(NW_SRAM_ADDR, data, size);
+
+  size_t total = 0;
+  size_t got;
+
+  while (total + size < NW_SRAM_SIZE) {
+    for (uint16_t i = 0; i < DFU_DEVICE_BLOCK_SIZE; i += 4) {
+      if ( data[i] == NW_STORAGE_MAGIC[0] && NW_STORAGE_MAGIC[0] == data[NW_STORAGE_SIZE+i+4] &&
+        data[i+1] == NW_STORAGE_MAGIC[1] && NW_STORAGE_MAGIC[1] ==  data[NW_STORAGE_SIZE+i+5] &&
+        data[i+2] == NW_STORAGE_MAGIC[2] && NW_STORAGE_MAGIC[2] ==  data[NW_STORAGE_SIZE+i+6] &&
+        data[i+3] == NW_STORAGE_MAGIC[3] && NW_STORAGE_MAGIC[3] ==  data[NW_STORAGE_SIZE+i+7] )
+      {
+        NW_STORAGE_ADDR = NW_SRAM_ADDR + total + i;
+        return true;
+      }
+    }
+
+    memmove(data, data + DFU_DEVICE_BLOCK_SIZE, size - DFU_DEVICE_BLOCK_SIZE);
+    if (!dfuSingleRead(NW_SRAM_ADDR + size + total, data + size - DFU_DEVICE_BLOCK_SIZE, DFU_DEVICE_BLOCK_SIZE, &got)) return false;
+    Serial.println(got);
+    total += DFU_DEVICE_BLOCK_SIZE;
+  }
+
+  return false;
 }
 
 uint16_t dfuGetDeviceTransferSize() {
@@ -156,13 +190,12 @@ void loop() {
   }
   if (ready) {
     Serial.println("start seq");
-    uint8_t *res = (uint8_t *)calloc(43008, 1);
-    if (!dfuRead(0x2400657c, res, 43008)) {
-      Serial.println("read didn't work");
+    if (!nwLocateStorage()) {
+      Serial.println("Couldn't locate storage");
     } else {
-      Serial.printf("byte in int: %d\n", res[40000]);
+      Serial.printf("Storage located at %08X\n", NW_STORAGE_ADDR);
     }
-    free(res);
-    delay(100000);
+
+    delay(1000000);
   }
 }
