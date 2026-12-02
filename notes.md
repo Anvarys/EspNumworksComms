@@ -5,13 +5,16 @@ All for numoworks N0120 & ESP32-S3-devKitC
 |name|time spent|
 |-|-|
 |Get Status|200us|
-|Set Address|1ms
+|Set Address|1ms|
+|My read func|2ms / block|
 
 ### ESP32 S3
-EspUsbHost transfer limit - 248 bytes
+EspUsbHost receiving transfer limit non existant or high
 
 ### Numworks storage
 
 Block size - 2048 bytes
+
+Reading memory actually only from 2nd block, 0 & 1 are reserved
 
 Alt 0 - flash. Alt 1 - main memory
