@@ -180,7 +180,7 @@ bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptCo
     if (separator == 0) return false;
 
     scriptNames.emplace_back(data+pos+2, separator-2);
-    scriptParams.push_back(data[pos+separator+1] == 0 ? false : true);
+    scriptParams.push_back(data[pos+separator+1] & 1);
     scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
     got++;
     pos += recordSize;
