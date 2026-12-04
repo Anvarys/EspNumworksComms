@@ -22,6 +22,7 @@ const size_t NW_STORAGE_SIZE = 42 * 1024;
 size_t NW_STORAGE_ADDR;
 
 uint8_t currentData[NW_STORAGE_SIZE];
+uint8_t newData[NW_STORAGE_SIZE];
 
 volatile bool connected = false;
 volatile bool ready = false;
@@ -181,7 +182,7 @@ bool nwLocateStorage() {
   return false;
 }
 
-bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, uint16_t &got) {
+bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, size_t &got) {
   if (data[0] != NW_STORAGE_MAGIC[0] || data[1] != NW_STORAGE_MAGIC[1] || data[2] != NW_STORAGE_MAGIC[2] || data[3] != NW_STORAGE_MAGIC[3]) return false;
 
   size_t pos = 4;
@@ -190,14 +191,20 @@ bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptCo
   got = 0;
 
   while (true) {
-    if (pos+2 > NW_STORAGE_SIZE) return false;
+    if (pos+2 > NW_STORAGE_SIZE) {
+      Serial.println("storage has no terminator");
+      return false;
+    }
 
     recordSize = data[pos] + (data[pos+1] << 8);
     if (recordSize == 0) {
       return true;
     }
     
-    if (pos + recordSize > NW_STORAGE_SIZE) return false;
+    if (pos + recordSize > NW_STORAGE_SIZE) {
+      Serial.printf("storage overflow %dth script, size: %d, pos: %d\n", got, recordSize, pos);
+      return false;
+    }
 
     for (size_t i = 2; i < recordSize; i++) {
       if (data[pos+i] == 0x00) {
@@ -206,17 +213,56 @@ bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptCo
       }
     }
 
-    if (separator == 0) return false;
-
+    if (separator == 0) {
+      Serial.println("No separator between name and body");
+      return false;
+    }
+    
     scriptNames.emplace_back(data+pos+2, separator-2);
     scriptParams.push_back(data[pos+separator+1] & 1);
     scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
 
-    Serial.printf("%s: %d (%c) at %d", scriptNames[got], data[pos+separator+2], (char) data[pos+separator+2], pos+separator+2);
+    Serial.printf("Parsed %s - %d bytes\n", scriptNames[got], scriptContents[got].length());
 
     got++;
     pos += recordSize;
   }
+}
+
+bool serializeNwScripts(std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, uint8_t *out, size_t &got) {
+  if (!(scriptContents.size() == scriptNames.size() && scriptNames.size() == scriptParams.size())) {
+    return false;
+  }
+
+  memcpy(out, NW_STORAGE_MAGIC, 4);
+
+  got = 4;
+  uint16_t scriptsCount = scriptContents.size();
+  uint16_t recordSize, nameSize, contentSize;
+
+  for (uint16_t i = 0; i < scriptsCount; i++) {
+    nameSize = scriptNames[i].length();
+    contentSize = scriptContents[i].length();
+    recordSize = 2 + nameSize + 1 + contentSize;
+
+    if (recordSize + got > NW_STORAGE_SIZE-4) {
+      got += recordSize;
+      return true;
+    }
+
+    out[got] = recordSize & 0xFF; 
+    out[got+1] = recordSize >> 8;
+    scriptNames[i].getBytes(out+got+2, nameSize+1);
+    out[got+nameSize+3] = scriptParams[i] ? 1 : 0;
+    scriptContents[i].getBytes(out+got+nameSize+4, contentSize);
+
+    got += recordSize;
+  }
+
+  out[got] = 0x00;
+  got++;
+
+  return true;
 }
 
 void setup() {
@@ -272,14 +318,7 @@ void loop() {
 
     uint8_t data[1] = {97};
 
-    if (!dfuWrite(NW_STORAGE_ADDR+57, data, 1)) {
-      Serial.println("Write failed");
-      return;
-    }
-
-    Serial.println("Write success!");
     
-    /*
     if (!dfuRead(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
       Serial.println("Couldn't read storage");
       return;
@@ -290,7 +329,7 @@ void loop() {
     std::vector<String> scriptContents;
     std::vector<String> scriptNames;
     std::vector<bool> scriptParams;
-    uint16_t got;
+    size_t got;
 
     if (!parseNwScripts(currentData, scriptContents, scriptNames, scriptParams, got)) {
       Serial.println("Couldn't parse scripts");
@@ -303,9 +342,27 @@ void loop() {
       Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames[i], scriptContents[i].length(), scriptParams[i] ? "On" : "Off");
     }
 
-    Serial.printf("\n\nScript \"%s\":\n", scriptNames[2]);
-    Serial.println(scriptContents[2]);
-    */
+    if (!serializeNwScripts(scriptContents, scriptNames, scriptParams, currentData, got)) {
+      Serial.println("Couldn't serialize scripts");
+      return;
+    }
+
+    std::vector<String> scriptContents2;
+    std::vector<String> scriptNames2;
+    std::vector<bool> scriptParams2;
+    size_t got2;
+
+    if (!parseNwScripts(currentData, scriptContents2, scriptNames2, scriptParams2, got2)) {
+      Serial.println("Couldn't parse scripts");
+      return;
+    }
+
+    Serial.printf("Parsed %d scripts:\n", got2);
+
+    for (int i = 0; i < got2; i++) {
+      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames2[i], scriptContents2[i].length(), scriptParams2[i] ? "On" : "Off");
+    }
+
     delay(1000000);
   }
 }
