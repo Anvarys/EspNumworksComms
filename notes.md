@@ -1,4 +1,4 @@
-All for numoworks N0120 & ESP32-S3-devKitC
+only tested for numoworks N0120 (Epsilon v26) & ESP32-S3-devKitC
 
 ### DFU requests
 
@@ -24,3 +24,14 @@ Alt 0 - flash. Alt 1 - main memory
 SRAM starts at `0x24000000` and it's 220KiB long
 
 Scripts storage starts at some random point that you need TO FIND BY USING A MAGIC BYTE ON IT'S START AND END (0xEE0BDDBA) this is insane. And it's 42KiB long
+
+### Script structure
+
+uint16 - length of the record
+char8[] - script name 
+0x00 - name/body separator
+Status byte - least important bit 0/1 means auto import or not in the shell
+char8[] - script body
+0x00 - record terminator
+
+and also at the end of the whole script storage there is an extra 0x00 to show the storage's terminator

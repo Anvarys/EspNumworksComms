@@ -1,5 +1,6 @@
 #include <EspUsbHost.h>
 #include <dfu.h>
+#include <vector>
 
 #define DFU_SEND 0x21
 #define DFU_RECEIVE 0xA1
@@ -10,7 +11,7 @@ uint8_t ifc = 0;
 
 enum DfuCommand { DFU_DNLOAD = 1, DFU_UPLOAD = 2, DFU_GETSTATUS = 3, DFU_CLEARSTATUS = 4, DFU_ABORT = 6};
 enum DfuState { DFUSTATE_IDLE = 2, DFUSTATE_DNLOAD_IDLE = 5, DFUSTATE_ERROR = 10};
-static size_t DFU_DEVICE_BLOCK_SIZE = 2048;
+size_t DFU_DEVICE_BLOCK_SIZE = 2048;
 struct DfuStatus {uint8_t status; DfuState state; uint32_t pollMs;};
 
 const uint32_t NW_SRAM_ADDR = 0x24000000;
@@ -18,7 +19,9 @@ const size_t NW_SRAM_SIZE = 220 * 1024;
 
 const uint8_t NW_STORAGE_MAGIC[4] = {0xBA, 0xDD, 0x0B, 0xEE};
 const size_t NW_STORAGE_SIZE = 42 * 1024;
-static size_t NW_STORAGE_ADDR;
+size_t NW_STORAGE_ADDR;
+
+uint8_t currentData[NW_STORAGE_SIZE];
 
 volatile bool connected = false;
 volatile bool ready = false;
@@ -128,7 +131,6 @@ bool nwLocateStorage() {
 
     memmove(data, data + DFU_DEVICE_BLOCK_SIZE, size - DFU_DEVICE_BLOCK_SIZE);
     if (!dfuSingleRead(NW_SRAM_ADDR + size + total, data + size - DFU_DEVICE_BLOCK_SIZE, DFU_DEVICE_BLOCK_SIZE, &got)) return false;
-    Serial.println(got);
     total += DFU_DEVICE_BLOCK_SIZE;
   }
 
@@ -149,6 +151,42 @@ uint16_t dfuGetDeviceTransferSize() {
   
   return 0;
 }
+
+bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, uint16_t &got) {
+  if (data[0] != NW_STORAGE_MAGIC[0] || data[1] != NW_STORAGE_MAGIC[1] || data[2] != NW_STORAGE_MAGIC[2] || data[3] != NW_STORAGE_MAGIC[3]) return false;
+
+  size_t pos = 4;
+  size_t recordSize;
+  size_t separator = 0;
+  got = 0;
+
+  while (true) {
+    if (pos+2 > NW_STORAGE_SIZE) return false;
+
+    recordSize = data[pos] + (data[pos+1] << 8);
+    if (recordSize == 0) {
+      return true;
+    }
+    
+    if (pos + recordSize > NW_STORAGE_SIZE) return false;
+
+    for (size_t i = 2; i < recordSize; i++) {
+      if (data[pos+i] == 0x00) {
+        separator = i;
+        break;
+      }
+    }
+
+    if (separator == 0) return false;
+
+    scriptNames.emplace_back(data+pos+2, separator-2);
+    scriptParams.push_back(data[pos+separator+1] == 0 ? false : true);
+    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
+    got++;
+    pos += recordSize;
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(2000);
@@ -166,6 +204,7 @@ void setup() {
 }
 
 uint64_t lastUSBrestart = 0;
+volatile bool run = true;
 
 void loop() {
   if (connected & !ready) {
@@ -188,13 +227,41 @@ void loop() {
     usb.begin();
     lastUSBrestart = millis();
   }
-  if (ready) {
+  if (ready && run) {
+    run = false;
     Serial.println("start seq");
     if (!nwLocateStorage()) {
       Serial.println("Couldn't locate storage");
-    } else {
-      Serial.printf("Storage located at %08X\n", NW_STORAGE_ADDR);
+      return;
+    } 
+    
+    Serial.printf("Storage located at %08X\n", NW_STORAGE_ADDR);
+
+    if (!dfuRead(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
+      Serial.println("Couldn't read storage");
+      return;
     }
+
+    Serial.println("Read storage successfully");
+
+    std::vector<String> scriptContents;
+    std::vector<String> scriptNames;
+    std::vector<bool> scriptParams;
+    uint16_t got;
+
+    if (!parseNwScripts(currentData, scriptContents, scriptNames, scriptParams, got)) {
+      Serial.println("Couldn't parse scripts");
+      return;
+    }
+
+    Serial.printf("Parsed %d scripts:\n", got);
+
+    for (int i = 0; i < got; i++) {
+      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames[i], scriptContents[i].length(), scriptParams[i] ? "On" : "Off");
+    }
+
+    Serial.printf("\n\nScript \"%s\":\n", scriptNames[2]);
+    Serial.println(scriptContents[2]);
 
     delay(1000000);
   }
