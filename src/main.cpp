@@ -38,6 +38,21 @@ bool dfuSetAltInterface(uint8_t alt) {
   }
 }
 
+uint16_t dfuGetDeviceTransferSize() {
+  uint8_t res[DFU_DEVICE_BLOCK_SIZE];
+  size_t got = 0;
+
+  if (!usb.vendorControlTransfer(0x80, 0x06, 0x0200, 0, res, sizeof(res), &got, deviceAddress)) {return 0;}
+
+  for (size_t i = 0; i + 1 < got && res[i] >= 2; i += res[i]) {
+    if (res[i+1] == 0x21 && res[i] >= 7 && i + 6 < got) {
+      return res[i+5] | (res[i+6] << 8);
+    }
+  }
+  
+  return 0;
+}
+
 bool dfuGetStatus(DfuStatus &status) {
   uint8_t b[6];
   size_t size;
@@ -76,13 +91,13 @@ bool dfuSetAddress(uint32_t addr) {
 
 bool dfuSingleRead(size_t addr, uint8_t *data, size_t length, size_t *got) {
   if (!dfuSetAddress(addr)) {Serial.println("set address didn't work during reading"); return false;}
-    if (!usb.vendorControlTransfer(DFU_RECEIVE, DFU_UPLOAD, 2, ifc, data, length, got, deviceAddress) || *got < length) {
-      Serial.printf("reading didn't work: asked %d, got %d\n", length, got);
-      dfuSendCommand(DFU_ABORT);
-      dfuSendCommand(DFU_CLEARSTATUS);
-      return false;
-    }
+  if (!usb.vendorControlTransfer(DFU_RECEIVE, DFU_UPLOAD, 2, ifc, data, length, got, deviceAddress) || *got < length) {
+    Serial.printf("reading didn't work: asked %d, got %d\n", length, got);
     dfuSendCommand(DFU_ABORT);
+    dfuSendCommand(DFU_CLEARSTATUS);
+    return false;
+  }
+  dfuSendCommand(DFU_ABORT);
 
   return true;
 }
@@ -104,6 +119,35 @@ bool dfuRead(size_t addr, uint8_t *out, size_t len) {
     if (!dfuSingleRead(addr + total, buf, want, &got)) return false;
     memcpy(out + total, buf, want);
     total += want;
+  }
+
+  return true;
+}
+
+bool dfuWrite(size_t addr, uint8_t *data, size_t len) {
+  DfuStatus s;
+  if (!dfuGetStatus(s)) return false;
+  if (s.state == DFUSTATE_ERROR) dfuSendCommand(DFU_CLEARSTATUS);
+  else if (s.state != DFUSTATE_IDLE) dfuSendCommand(DFU_ABORT);
+  if (!dfuWaitState(DFUSTATE_IDLE)) return false;
+
+  uint8_t buf[DFU_DEVICE_BLOCK_SIZE];
+  
+  size_t total = 0;
+
+  while (total < len) {
+    size_t sending = min(len - total, DFU_DEVICE_BLOCK_SIZE);
+    if (!dfuSetAddress(addr + total)) {Serial.println("set address didn't work during writing"); return false;}
+    if (!usb.vendorControlTransfer(DFU_SEND, DFU_DNLOAD, 2, ifc, data + total, sending, nullptr, deviceAddress)) {
+      dfuSendCommand(DFU_ABORT);
+      dfuSendCommand(DFU_CLEARSTATUS);
+      return false;
+    }
+
+    if (!dfuWaitState(DFUSTATE_DNLOAD_IDLE)) return false;
+    dfuSendCommand(DFU_ABORT);
+
+    total += sending;
   }
 
   return true;
@@ -137,21 +181,6 @@ bool nwLocateStorage() {
   return false;
 }
 
-uint16_t dfuGetDeviceTransferSize() {
-  uint8_t res[DFU_DEVICE_BLOCK_SIZE];
-  size_t got = 0;
-
-  if (!usb.vendorControlTransfer(0x80, 0x06, 0x0200, 0, res, sizeof(res), &got, deviceAddress)) {return 0;}
-
-  for (size_t i = 0; i + 1 < got && res[i] >= 2; i += res[i]) {
-    if (res[i+1] == 0x21 && res[i] >= 7 && i + 6 < got) {
-      return res[i+5] | (res[i+6] << 8);
-    }
-  }
-  
-  return 0;
-}
-
 bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, uint16_t &got) {
   if (data[0] != NW_STORAGE_MAGIC[0] || data[1] != NW_STORAGE_MAGIC[1] || data[2] != NW_STORAGE_MAGIC[2] || data[3] != NW_STORAGE_MAGIC[3]) return false;
 
@@ -182,6 +211,9 @@ bool parseNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptCo
     scriptNames.emplace_back(data+pos+2, separator-2);
     scriptParams.push_back(data[pos+separator+1] & 1);
     scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
+
+    Serial.printf("%s: %d (%c) at %d", scriptNames[got], data[pos+separator+2], (char) data[pos+separator+2], pos+separator+2);
+
     got++;
     pos += recordSize;
   }
@@ -230,6 +262,7 @@ void loop() {
   if (ready && run) {
     run = false;
     Serial.println("start seq");
+
     if (!nwLocateStorage()) {
       Serial.println("Couldn't locate storage");
       return;
@@ -237,6 +270,16 @@ void loop() {
     
     Serial.printf("Storage located at %08X\n", NW_STORAGE_ADDR);
 
+    uint8_t data[1] = {97};
+
+    if (!dfuWrite(NW_STORAGE_ADDR+57, data, 1)) {
+      Serial.println("Write failed");
+      return;
+    }
+
+    Serial.println("Write success!");
+    
+    /*
     if (!dfuRead(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
       Serial.println("Couldn't read storage");
       return;
@@ -262,7 +305,7 @@ void loop() {
 
     Serial.printf("\n\nScript \"%s\":\n", scriptNames[2]);
     Serial.println(scriptContents[2]);
-
+    */
     delay(1000000);
   }
 }
