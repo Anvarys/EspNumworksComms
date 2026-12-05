@@ -272,6 +272,13 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
   return true;
 }
 
+bool deleteScript(std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<uint8_t> &scriptParams, int i) {
+  if (!scriptNames[i].endsWith(".py")) return false;
+  scriptContents.erase(scriptContents.begin()+i);
+  scriptNames.erase(scriptNames.begin()+i);
+  scriptParams.erase(scriptParams.begin()+i);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(2000);
@@ -382,24 +389,5 @@ void loop() {
     }
 
     Serial.printf("\nSuccessfully ecoded %d scripts with the new one\n", got2);
-
-    /*
-    this is an example on how to delete a script
-
-    scriptContents2.erase(scriptContents2.begin()+6);
-    scriptNames2.erase(scriptNames2.begin()+6);
-    scriptParams2.erase(scriptParams2.begin()+6);
-    
-    if (!encodeNwScripts(scriptContents2, scriptNames2, scriptParams2, newData, got)) {
-      Serial.println("Couldn't encode scripts");
-      return;
-    }
-
-    if (!dfuWrite(NW_STORAGE_ADDR, newData, NW_STORAGE_SIZE)) {
-      Serial.println("Writing scripts didn't work");
-      return;
-    }
-
-    */
   }
 }
