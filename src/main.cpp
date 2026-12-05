@@ -220,7 +220,7 @@ bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptC
     
     scriptNames.emplace_back(data+pos+2, separator-2);
     scriptParams.push_back(data[pos+separator+1] & 1);
-    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-2);
+    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
 
     got++;
     pos += recordSize;
@@ -305,24 +305,21 @@ void loop() {
   }
   if (ready && run) {
     run = false;
-    Serial.println("start seq");
+    Serial.println("Testing capabilities");
 
     if (!nwLocateStorage()) {
-      Serial.println("Couldn't locate storage");
+      Serial.println("Unable to locate storage");
       return;
     } 
     
     Serial.printf("Storage located at %08X\n", NW_STORAGE_ADDR);
 
-    uint8_t data[1] = {97};
-
-    
     if (!dfuRead(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
-      Serial.println("Couldn't read storage");
+      Serial.println("Reading storage didn't work");
       return;
     }
 
-    Serial.println("Read storage successfully");
+    Serial.println("Successfully read storage");
 
     std::vector<String> scriptContents;
     std::vector<String> scriptNames;
@@ -334,7 +331,7 @@ void loop() {
       return;
     }
 
-    Serial.printf("decoded %d scripts:\n", got);
+    Serial.printf("\nDecoded %d scripts:\n", got);
 
     for (int i = 0; i < got; i++) {
       Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames[i], scriptContents[i].length(), scriptParams[i] ? "On" : "Off");
@@ -342,17 +339,28 @@ void loop() {
 
     scriptNames.push_back("test.py");
     scriptParams.push_back(false);
-    scriptContents.push_back("print('hello blobfish')");
+    scriptContents.push_back("print('hello world, this script was uploaded using numworks-manager-headless')");
 
-    if (!encodeNwScripts(scriptContents, scriptNames, scriptParams, currentData, got)) {
+    if (!encodeNwScripts(scriptContents, scriptNames, scriptParams, newData, got)) {
       Serial.println("Couldn't encode scripts");
       return;
     }
 
-    if (!dfuWrite(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
-      Serial.println("write didn't work");
+    Serial.println("\nSuccessfully encoded new scripts");
+
+    if (!dfuWrite(NW_STORAGE_ADDR, newData, NW_STORAGE_SIZE)) {
+      Serial.println("Writing scripts didn't work");
       return;
     }
+
+    Serial.println("Successfully written new scripts");
+
+    if (!dfuRead(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
+      Serial.println("Reading scripts after writing didn't work");
+      return;
+    }
+
+    Serial.println("Successfully read new scripts");
 
     std::vector<String> scriptContents2;
     std::vector<String> scriptNames2;
@@ -360,11 +368,11 @@ void loop() {
     size_t got2;
 
     if (!decodeNwScripts(currentData, scriptContents2, scriptNames2, scriptParams2, got2)) {
-      Serial.println("Couldn't decode scripts");
+      Serial.println("Couldn't decode scripts after writing");
       return;
     }
 
-    Serial.printf("decoded %d scripts:\n", got2);
+    Serial.printf("\nDecoded %d scripts (with the new one):\n", got2);
 
     for (int i = 0; i < got2; i++) {
       Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames2[i], scriptContents2[i].length(), scriptParams2[i] ? "On" : "Off");
