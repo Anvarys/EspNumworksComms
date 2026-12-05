@@ -220,9 +220,7 @@ bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptC
     
     scriptNames.emplace_back(data+pos+2, separator-2);
     scriptParams.push_back(data[pos+separator+1] & 1);
-    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
-
-    Serial.printf("decoded %s - %d bytes\n", scriptNames[got], scriptContents[got].length());
+    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-2);
 
     got++;
     pos += recordSize;
@@ -243,7 +241,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
   for (uint16_t i = 0; i < scriptsCount; i++) {
     nameSize = scriptNames[i].length();
     contentSize = scriptContents[i].length();
-    recordSize = 2 + nameSize + 1 + contentSize;
+    recordSize = 2 + nameSize + 1 + contentSize + 1;
 
     if (recordSize + got > NW_STORAGE_SIZE-4) {
       got += recordSize;
@@ -254,7 +252,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
     out[got+1] = recordSize >> 8;
     scriptNames[i].getBytes(out+got+2, nameSize+1);
     out[got+nameSize+3] = scriptParams[i] ? 1 : 0;
-    scriptContents[i].getBytes(out+got+nameSize+4, contentSize);
+    scriptContents[i].getBytes(out+got+nameSize+4, contentSize+1);
 
     got += recordSize;
   }
@@ -342,8 +340,17 @@ void loop() {
       Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames[i], scriptContents[i].length(), scriptParams[i] ? "On" : "Off");
     }
 
+    scriptNames.push_back("test.py");
+    scriptParams.push_back(false);
+    scriptContents.push_back("print('hello blobfish')");
+
     if (!encodeNwScripts(scriptContents, scriptNames, scriptParams, currentData, got)) {
       Serial.println("Couldn't encode scripts");
+      return;
+    }
+
+    if (!dfuWrite(NW_STORAGE_ADDR, currentData, NW_STORAGE_SIZE)) {
+      Serial.println("write didn't work");
       return;
     }
 
