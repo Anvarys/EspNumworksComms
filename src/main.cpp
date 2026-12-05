@@ -1,5 +1,4 @@
 #include <EspUsbHost.h>
-#include <dfu.h>
 #include <vector>
 
 #define DFU_SEND 0x21
