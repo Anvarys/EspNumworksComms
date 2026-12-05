@@ -156,7 +156,10 @@ bool dfuWrite(size_t addr, uint8_t *data, size_t len) {
 bool nwLocateStorage() {
   const size_t size = NW_STORAGE_SIZE + 8 + DFU_DEVICE_BLOCK_SIZE;
   uint8_t *data = (uint8_t *)calloc(size, 1);
-  dfuRead(NW_SRAM_ADDR, data, size);
+  if (!dfuRead(NW_SRAM_ADDR, data, size)) {
+    free(data);
+    return false;
+  }
 
   size_t total = 0;
   size_t got;
@@ -169,19 +172,25 @@ bool nwLocateStorage() {
         data[i+3] == NW_STORAGE_MAGIC[3] && NW_STORAGE_MAGIC[3] ==  data[NW_STORAGE_SIZE+i+7] )
       {
         NW_STORAGE_ADDR = NW_SRAM_ADDR + total + i;
+        free(data);
         return true;
       }
     }
 
     memmove(data, data + DFU_DEVICE_BLOCK_SIZE, size - DFU_DEVICE_BLOCK_SIZE);
-    if (!dfuSingleRead(NW_SRAM_ADDR + size + total, data + size - DFU_DEVICE_BLOCK_SIZE, DFU_DEVICE_BLOCK_SIZE, &got)) return false;
+    if (!dfuSingleRead(NW_SRAM_ADDR + size + total, data + size - DFU_DEVICE_BLOCK_SIZE, DFU_DEVICE_BLOCK_SIZE, &got)) {
+      free(data);
+      return false;
+    }
     total += DFU_DEVICE_BLOCK_SIZE;
   }
+
+  free(data);
 
   return false;
 }
 
-bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<uint8_t> &scriptParams, size_t &got) {
+bool decodeNwScripts(uint8_t *data, std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<uint8_t> &scriptParams, size_t &got) {
   if (data[0] != NW_STORAGE_MAGIC[0] || data[1] != NW_STORAGE_MAGIC[1] || data[2] != NW_STORAGE_MAGIC[2] || data[3] != NW_STORAGE_MAGIC[3]) return false;
 
   size_t pos = 4;
@@ -231,6 +240,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
     return false;
   }
 
+  memset(out, 0, NW_STORAGE_SIZE);
   memcpy(out, NW_STORAGE_MAGIC, 4);
 
   got = 4;
@@ -338,7 +348,7 @@ void loop() {
 
     scriptNames.push_back("test.py");
     scriptParams.push_back(false);
-    scriptContents.push_back("print('hello world, this script was uploaded using numworks-manager-headless')");
+    scriptContents.push_back("print('hello world, this script was uploaded using numworks-manager-headless') ");
 
     if (!encodeNwScripts(scriptContents, scriptNames, scriptParams, newData, got)) {
       Serial.println("Couldn't encode scripts");
@@ -371,12 +381,25 @@ void loop() {
       return;
     }
 
-    Serial.printf("\nDecoded %d scripts (with the new one):\n", got2);
+    Serial.printf("\nSuccessfully ecoded %d scripts with the new one\n", got2);
 
-    for (int i = 0; i < got2; i++) {
-      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames2[i], scriptContents2[i].length(), (scriptParams2[i] & 1) ? "On" : "Off");
+    /*
+    this is an example on how to delete a script
+
+    scriptContents2.erase(scriptContents2.begin()+6);
+    scriptNames2.erase(scriptNames2.begin()+6);
+    scriptParams2.erase(scriptParams2.begin()+6);
+    
+    if (!encodeNwScripts(scriptContents2, scriptNames2, scriptParams2, newData, got)) {
+      Serial.println("Couldn't encode scripts");
+      return;
     }
 
-    delay(1000000);
+    if (!dfuWrite(NW_STORAGE_ADDR, newData, NW_STORAGE_SIZE)) {
+      Serial.println("Writing scripts didn't work");
+      return;
+    }
+
+    */
   }
 }
