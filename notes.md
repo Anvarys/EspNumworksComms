@@ -27,11 +27,13 @@ Scripts storage starts at some random point that you need TO FIND BY USING A MAG
 
 ### Script structure
 
-uint16 - length of the record
-char8[] - script name 
-0x00 - name/body separator
-Status byte - least important bit 0/1 means auto import or not in the shell
-char8[] - script body
-0x00 - record terminator
+1. uint16 - length of the record
+2. char8[] - script name 
+3. 0x00 - name/body separator
+4. Status byte - least important bit 0/1 means auto import or not in the shell
+5. char8[] - script body
+6. 0x00 - record terminator
 
 and also at the end of the whole script storage there is an extra 0x00 to show the storage's terminator
+
+Seemingly there are also some special scripts that you shouldn't touch or everything breaks...
