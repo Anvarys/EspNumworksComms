@@ -30,7 +30,7 @@ Scripts storage starts at some random point that you need TO FIND BY USING A MAG
 1. uint16 - length of the record
 2. char8[] - script name 
 3. 0x00 - name/body separator
-4. Status byte - least important bit 0/1 means auto import or not in the shell
+4. Status byte - least important bit 0/1 means auto import or not in the shell and other bits are some internal flags (DO NOT TOUCH)
 5. char8[] - script body
 6. 0x00 - record terminator
 

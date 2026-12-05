@@ -181,7 +181,7 @@ bool nwLocateStorage() {
   return false;
 }
 
-bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, size_t &got) {
+bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<uint8_t> &scriptParams, size_t &got) {
   if (data[0] != NW_STORAGE_MAGIC[0] || data[1] != NW_STORAGE_MAGIC[1] || data[2] != NW_STORAGE_MAGIC[2] || data[3] != NW_STORAGE_MAGIC[3]) return false;
 
   size_t pos = 4;
@@ -218,7 +218,7 @@ bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptC
     }
     
     scriptNames.emplace_back(data+pos+2, separator-2);
-    scriptParams.push_back(data[pos+separator+1] & 1);
+    scriptParams.push_back(data[pos+separator+1]);
     scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
 
     got++;
@@ -226,7 +226,7 @@ bool decodeNwScripts(uint8_t data[NW_STORAGE_SIZE], std::vector<String> &scriptC
   }
 }
 
-bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<bool> &scriptParams, uint8_t *out, size_t &got) {
+bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &scriptNames, std::vector<uint8_t> &scriptParams, uint8_t *out, size_t &got) {
   if (!(scriptContents.size() == scriptNames.size() && scriptNames.size() == scriptParams.size())) {
     return false;
   }
@@ -240,7 +240,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
   for (uint16_t i = 0; i < scriptsCount; i++) {
     nameSize = scriptNames[i].length();
     contentSize = scriptContents[i].length();
-    recordSize = 2 + nameSize + 1 + contentSize + 1;
+    recordSize = 2 + nameSize + 1 + contentSize;
 
     if (recordSize + got > NW_STORAGE_SIZE-4) {
       got += recordSize;
@@ -250,7 +250,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
     out[got] = recordSize & 0xFF; 
     out[got+1] = recordSize >> 8;
     scriptNames[i].getBytes(out+got+2, nameSize+1);
-    out[got+nameSize+3] = scriptParams[i] ? 1 : 0;
+    out[got+nameSize+3] = scriptParams[i];
     scriptContents[i].getBytes(out+got+nameSize+4, contentSize+1);
 
     got += recordSize;
@@ -322,7 +322,7 @@ void loop() {
 
     std::vector<String> scriptContents;
     std::vector<String> scriptNames;
-    std::vector<bool> scriptParams;
+    std::vector<uint8_t> scriptParams;
     size_t got;
 
     if (!decodeNwScripts(currentData, scriptContents, scriptNames, scriptParams, got)) {
@@ -333,7 +333,7 @@ void loop() {
     Serial.printf("\nDecoded %d scripts:\n", got);
 
     for (int i = 0; i < got; i++) {
-      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames[i], scriptContents[i].length(), scriptParams[i] ? "On" : "Off");
+      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames[i], scriptContents[i].length(), (scriptParams[i] & 1) ? "On" : "Off");
     }
 
     scriptNames.push_back("test.py");
@@ -363,7 +363,7 @@ void loop() {
 
     std::vector<String> scriptContents2;
     std::vector<String> scriptNames2;
-    std::vector<bool> scriptParams2;
+    std::vector<uint8_t> scriptParams2;
     size_t got2;
 
     if (!decodeNwScripts(currentData, scriptContents2, scriptNames2, scriptParams2, got2)) {
@@ -374,7 +374,7 @@ void loop() {
     Serial.printf("\nDecoded %d scripts (with the new one):\n", got2);
 
     for (int i = 0; i < got2; i++) {
-      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames2[i], scriptContents2[i].length(), scriptParams2[i] ? "On" : "Off");
+      Serial.printf("%s - %d bytes | Auto import: %s\n", scriptNames2[i], scriptContents2[i].length(), (scriptParams2[i] & 1) ? "On" : "Off");
     }
 
     delay(1000000);
