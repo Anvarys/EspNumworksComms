@@ -277,6 +277,7 @@ bool deleteScript(std::vector<String> &scriptContents, std::vector<String> &scri
   scriptContents.erase(scriptContents.begin()+i);
   scriptNames.erase(scriptNames.begin()+i);
   scriptParams.erase(scriptParams.begin()+i);
+  return true;
 }
 
 void setup() {
