@@ -244,9 +244,10 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
 
     out[got] = recordSize & 0xFF; 
     out[got+1] = recordSize >> 8;
-    scriptNames[i].getBytes(out+got+2, nameSize+1);
+    memcpy(out+got+2, scriptNames[i].c_str(), nameSize);
+    out[got+nameSize+2] = 0x00;
     out[got+nameSize+3] = scriptParams[i];
-    scriptContents[i].getBytes(out+got+nameSize+4, contentSize+1);
+    memcpy(out+got+nameSize+4, scriptContents[i].c_str(), contentSize);
 
     got += recordSize;
   }
