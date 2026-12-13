@@ -26,4 +26,4 @@ git clone https://github.com/Anvarys/EspNumworksComms
 
 Then open it using VS Code with PlatformIO and Upload & Monitor with your ESP32 connected and look at the Serial output to know if all of the functions work with your setup.
 
-Known issue: Sometimes if you start the ESP32 without plugging in the numworks beforehand then it might give you an error, in that case just click RST on your ESP32 and the issue should go away
+Known issue: Sometimes if you start the ESP32-S3-DevkitC without plugging in the numworks beforehand then it might give you an error, in that case just click RST on your ESP32 and the issue should go away (this is not an issue on STAMP-S3A, which is the MCU of Cardputer ADV)
