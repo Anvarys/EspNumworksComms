@@ -90,9 +90,7 @@ void loop() {
       Serial.printf("%d: %d -> %d\n", i, currentData[i], newData[i]);
     }
     
-
-    return;
-
+    
     Serial.println("\nSuccessfully encoded scripts");
 
     if (!dfuWrite(NW_STORAGE_ADDR, newData, NW_STORAGE_SIZE)) {

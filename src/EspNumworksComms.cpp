@@ -115,8 +115,6 @@ bool dfuWrite(size_t addr, uint8_t *data, size_t len) {
   if (s.state == DFUSTATE_ERROR) dfuSendCommand(DFU_CLEARSTATUS);
   else if (s.state != DFUSTATE_IDLE) dfuSendCommand(DFU_ABORT);
   if (!dfuWaitState(DFUSTATE_IDLE)) return false;
-
-  uint8_t buf[DFU_DEVICE_BLOCK_SIZE];
   
   size_t total = 0;
 
