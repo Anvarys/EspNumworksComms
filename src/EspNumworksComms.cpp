@@ -115,7 +115,7 @@ bool dfuWrite(size_t addr, uint8_t *data, size_t len) {
   if (s.state == DFUSTATE_ERROR) dfuSendCommand(DFU_CLEARSTATUS);
   else if (s.state != DFUSTATE_IDLE) dfuSendCommand(DFU_ABORT);
   if (!dfuWaitState(DFUSTATE_IDLE)) return false;
-  
+
   size_t total = 0;
 
   while (total < len) {
@@ -211,7 +211,7 @@ bool decodeNwScripts(uint8_t *data, std::vector<String> &scriptContents, std::ve
     
     scriptNames.emplace_back(data+pos+2, separator-2);
     scriptParams.push_back(data[pos+separator+1]);
-    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-1);
+    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-2);
 
     got++;
     pos += recordSize;
@@ -246,6 +246,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
     out[got+nameSize+2] = 0x00;
     out[got+nameSize+3] = scriptParams[i];
     memcpy(out+got+nameSize+4, scriptContents[i].c_str(), contentSize);
+    out[got+recordSize-1] = 0x00;
 
     got += recordSize;
   }
