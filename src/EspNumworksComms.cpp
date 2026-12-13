@@ -178,16 +178,21 @@ bool decodeNwScripts(uint8_t *data, std::vector<String> &scriptContents, std::ve
 
   size_t pos = 4;
   size_t recordSize;
-  size_t separator = 0;
+  size_t separator;
   got = 0;
 
+  size_t nameSize, paramPos, contentSize;
+
   while (true) {
+    separator = 0;
+
     if (pos+2 > NW_STORAGE_SIZE) {
       Serial.println("storage has no terminator");
       return false;
     }
 
-    recordSize = data[pos] + (data[pos+1] << 8);
+    const uint8_t *rec = data + pos;
+    recordSize = rec[0] | (rec[1] << 8);
     if (recordSize == 0) {
       return true;
     }
@@ -197,21 +202,22 @@ bool decodeNwScripts(uint8_t *data, std::vector<String> &scriptContents, std::ve
       return false;
     }
 
-    for (size_t i = 2; i < recordSize; i++) {
-      if (data[pos+i] == 0x00) {
-        separator = i;
-        break;
-      }
-    }
-
-    if (separator == 0) {
-      Serial.println("No separator between name and body");
+    const uint8_t *nul = (const uint8_t *)memchr(rec + 2, 0, recordSize - 2);
+    if (!nul || nul == rec + recordSize - 1) {
+      Serial.println("no separator");
       return false;
     }
-    
-    scriptNames.emplace_back(data+pos+2, separator-2);
-    scriptParams.push_back(data[pos+separator+1]);
-    scriptContents.emplace_back(data+pos+separator+2, recordSize-separator-2);
+
+    nameSize = nul - (rec + 2);
+    paramPos = 2 + nameSize + 1;
+    contentSize = recordSize - paramPos - 1;
+
+    String name(rec + 2, nameSize);
+    if (name.endsWith(".py") && contentSize > 0 && rec[recordSize - 1] == 0) contentSize--;
+
+    scriptNames.push_back(name);
+    scriptParams.push_back(rec[paramPos]);
+    scriptContents.emplace_back(rec + paramPos + 1, contentSize);
 
     got++;
     pos += recordSize;
@@ -227,13 +233,13 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
   memcpy(out, NW_STORAGE_MAGIC, 4);
 
   got = 4;
-  uint16_t scriptsCount = scriptContents.size();
-  uint16_t recordSize, nameSize, contentSize;
+  uint16_t recordSize, nameSize, contentSize, endNul;
 
-  for (uint16_t i = 0; i < scriptsCount; i++) {
-    nameSize = sizeof(scriptNames[i].c_str());
-    contentSize = sizeof(scriptContents[i].c_str());
-    recordSize = 2 + nameSize + 2 + contentSize + 1;
+  for (uint16_t i = 0; i < scriptContents.size(); i++) {
+    nameSize = scriptNames[i].length();
+    contentSize = scriptContents[i].length();
+    endNul = scriptNames[i].endsWith(".py") ? 1 : 0;
+    recordSize = 2 + nameSize + 2 + contentSize + endNul;
 
     if (recordSize + got > NW_STORAGE_SIZE-4) {
       got += recordSize;
@@ -242,17 +248,15 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
 
     out[got] = recordSize & 0xFF; 
     out[got+1] = recordSize >> 8;
+
     memcpy(out+got+2, scriptNames[i].c_str(), nameSize);
-    out[got+nameSize+2] = 0x00;
     out[got+nameSize+3] = scriptParams[i];
     memcpy(out+got+nameSize+4, scriptContents[i].c_str(), contentSize);
-    out[got+nameSize+contentSize+4] = 0x00;
 
     got += recordSize;
   }
 
-  out[got] = 0x00;
-  got++;
+  got += 2;
 
   return true;
 }
