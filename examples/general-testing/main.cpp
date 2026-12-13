@@ -83,7 +83,7 @@ void loop() {
 
     scriptNames.push_back("test.py");
     scriptParams.push_back(false);
-    scriptContents.push_back("print('hello world, this script was uploaded using numworks-manager-headless') ");
+    scriptContents.push_back("print('hello world, this script was uploaded using numworks-manager-headless')");
 
     if (!encodeNwScripts(scriptContents, scriptNames, scriptParams, newData, got)) {
       Serial.println("Couldn't encode scripts");
