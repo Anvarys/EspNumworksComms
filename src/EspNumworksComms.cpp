@@ -233,7 +233,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
   for (uint16_t i = 0; i < scriptsCount; i++) {
     nameSize = sizeof(scriptNames[i].c_str());
     contentSize = sizeof(scriptContents[i].c_str());
-    recordSize = 2 + nameSize + 1 + contentSize;
+    recordSize = 2 + nameSize + 2 + contentSize + 1;
 
     if (recordSize + got > NW_STORAGE_SIZE-4) {
       got += recordSize;
@@ -246,7 +246,7 @@ bool encodeNwScripts(std::vector<String> &scriptContents, std::vector<String> &s
     out[got+nameSize+2] = 0x00;
     out[got+nameSize+3] = scriptParams[i];
     memcpy(out+got+nameSize+4, scriptContents[i].c_str(), contentSize);
-    out[got+recordSize-1] = 0x00;
+    out[got+nameSize+contentSize+4] = 0x00;
 
     got += recordSize;
   }
